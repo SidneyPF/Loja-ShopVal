@@ -1,6 +1,6 @@
 // ===== PREENCHA AQUI =====
-const URL_SUPABASE = "https://tskzumxnwlgnyaakhkjl.supabase.co";
-const CHAVE = "sb_publishable_1_qMoO9W--gDDUSdzXlWVA_8xl2RO6y"; // nunca a chave "secret"
+const NEXT_PUBLIC_SUPABASE_URL="https://tskzumxnwlgnyaakhkjl.supabase.co";
+const NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="sb_publishable_1_qMoO9W--gDDUSdzXlWVA_8xl2RO6y"; // nunca a chave "secret"
 const WHATSAPP = "5513996287794";         // 55 + DDD + número
 // =========================
 const db = supabase.createClient(URL_SUPABASE, CHAVE);
