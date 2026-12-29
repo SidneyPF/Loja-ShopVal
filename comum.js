@@ -1,7 +1,7 @@
 // ===== PREENCHA AQUI =====
 const URL_SUPABASE = "hhttps://tskzumxnwlgnyaakhkjl.supabase.co";
 const CHAVE = "sb_publishable_1_qMoO9W--gDDUSdzXlWVA_8xl2RO6y"; // nunca a chave "secret"
-const WHATSAPP = "5513999999999";         // 55 + DDD + número
+const WHATSAPP = "5513996287794";         // 55 + DDD + número
 // =========================
 const db = supabase.createClient(URL_SUPABASE, CHAVE);
 const $ = id => document.getElementById(id);
