@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administração</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&display=swap" rel="stylesheet">
+<link href="estilo.css" rel="stylesheet">
+<meta name="robots" content="noindex">
+</head>
+<body>
+<header><h1>Administração</h1><button id="sair" style="width:auto" hidden>Sair</button></header>
+<main>
+  <p id="aviso" role="status"></p>
+  <form id="login" hidden>
+    <input name="email" type="email" placeholder="E-mail" required>
+    <input name="senha" type="password" placeholder="Senha" required>
+    <button>Entrar</button>
+  </form>
+  <div id="painel" hidden>
+    <p id="resumo"></p>
+    <h2>Cadastrar peça</h2>
+    <form id="peca">
+      <label>Foto <input name="foto" type="file" accept="image/*" required></label>
+      <input name="nome" placeholder="Nome" required>
+      <input name="categoria" placeholder="Categoria (vestido, blusa...)" required>
+      <input name="tamanho" placeholder="Tamanho (P, M, 38...)" required>
+      <input name="preco" type="number" step="0.01" min="0" placeholder="Preço" required>
+      <textarea name="descricao" placeholder="Descrição (opcional)"></textarea>
+      <button id="salvar">Colocar à venda</button>
+      <button type="button" id="cancelar">Limpar</button>
+    </form>
+    <h2>Estoque</h2><div id="estoque" class="grade"></div>
+    <h2>Clientes cadastradas</h2><ul id="clientes"></ul>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="comum.js"></script>
+<script>
+const form = $("peca"), enviar = $("salvar");
+let pecas = [], editando = null;
+
+async function abrir(){
+  const { data:{ session } } = await db.auth.getSession();
+  let admin = false;
+  if (session){
+    const { data } = await db.from("perfis").select("admin").eq("id", session.user.id).maybeSingle();
+    admin = !!data?.admin;
+  }
+  $("login").hidden = !!session; $("sair").hidden = !session; $("painel").hidden = !admin;
+  if (session && !admin) return avisar("Esta conta não é de administrador.");
+  if (!admin) return;
+  const [p, c] = await Promise.all([
+    db.from("produtos").select("*").order("criado_em",{ascending:false}),
+    db.from("perfis").select("*").eq("admin", false).order("criado_em",{ascending:false})]);
+  if (p.error || c.error) return avisar("Erro ao carregar: " + (p.error || c.error).message);
+  pecas = p.data;
+  const vendidas = pecas.filter(x => x.vendida).length;
+  $("resumo").textContent = `Peças à venda: ${pecas.length - vendidas}. Vendidas: ${vendidas}. Clientes: ${c.data.length}.`;
+  $("estoque").innerHTML = pecas.map(x => cartao(x,
+    [["editar","Editar"],["vender",x.vendida ? "Voltar à venda" : "Marcar como vendida"],["excluir","Excluir"]]
+      .map(([a,r]) => `<button data-acao="${a}" data-id="${x.id}">${r}</button>`).join(""))).join("") || "<p>Cadastre a primeira peça.</p>";
+  $("clientes").innerHTML = c.data.map(x => {
+    let tel = x.telefone.replace(/\D/g,"");
+    if (tel.length <= 11) tel = "55" + tel;
+    return `<li>${limpar(x.nome)}: <a href="https://wa.me/${tel}">${limpar(x.telefone)}</a></li>`;
+  }).join("") || "<li>Nenhuma cliente ainda.</li>";
+}
+// reduz a foto do celular antes de enviar
+async function reduzir(arquivo){
+  const img = await createImageBitmap(arquivo);
+  const e = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = img.width * e; c.height = img.height * e;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.8));
+}
+const apagarFoto = url => db.storage.from("fotos").remove([url.split("/fotos/")[1]]);
+function modoNovo(){
+  editando = null; form.reset(); form.foto.required = true; enviar.textContent = "Colocar à venda";
+}
+$("cancelar").onclick = modoNovo;
+$("login").onsubmit = async ev => {
+  ev.preventDefault(); avisar("");
+  const f = ev.target;
+  const { error } = await db.auth.signInWithPassword({ email:f.email.value, password:f.senha.value });
+  if (error) return avisar("E-mail ou senha não conferem.");
+  f.reset(); abrir();
+};
+$("sair").onclick = async () => { await db.auth.signOut(); avisar(""); abrir(); };
+form.onsubmit = async ev => {
+  ev.preventDefault();
+  const antiga = editando;
+  enviar.disabled = true; avisar("Enviando...");
+  try{
+    const dados = {};
+    for (const campo of ["nome","categoria","tamanho","preco","descricao"]) dados[campo] = form[campo].value.trim();
+    const arquivo = form.foto.files[0];
+    if (arquivo){
+      const caminho = crypto.randomUUID() + ".jpg";
+      const envio = await db.storage.from("fotos").upload(caminho, await reduzir(arquivo), { contentType:"image/jpeg" });
+      if (envio.error) throw envio.error;
+      dados.foto = db.storage.from("fotos").getPublicUrl(caminho).data.publicUrl;
+    }
+    const tabela = db.from("produtos");
+    const { error } = await (antiga ? tabela.update(dados).eq("id", antiga.id) : tabela.insert(dados));
+    if (error) throw error;
+    if (antiga && dados.foto) await apagarFoto(antiga.foto);
+    modoNovo(); await abrir(); avisar("Peça salva.");
+  }catch(e){ avisar("Não foi possível salvar: " + e.message); }
+  enviar.disabled = false;
+};
+$("estoque").onclick = async ev => {
+  const { acao, id } = ev.target.dataset;
+  const p = pecas.find(x => x.id == id);
+  if (!p) return;
+  if (acao === "editar"){
+    editando = p;
+    for (const campo of ["nome","categoria","tamanho","preco","descricao"]) form[campo].value = p[campo] ?? "";
+    form.foto.required = false; enviar.textContent = "Salvar alterações";
+    return form.scrollIntoView();
+  }
+  if (acao === "excluir" && !confirm(`Excluir "${p.nome}"?`)) return;
+  const tabela = db.from("produtos");
+  const r = await (acao === "vender" ? tabela.update({ vendida:!p.vendida }) : tabela.delete()).eq("id", p.id);
+  if (!r.error && acao === "excluir") await apagarFoto(p.foto);
+  await abrir();
+  if (r.error) avisar("Erro: " + r.error.message);
+};
+abrir();
+</script>
+</body>
+</html>

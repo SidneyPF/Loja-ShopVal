@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loja da Mãe</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&display=swap" rel="stylesheet">
+<link href="estilo.css" rel="stylesheet">
+</head>
+<body>
+<header>
+  <h1>Loja da Mãe</h1>
+  <p id="ola">Escolha sua peça e chame no WhatsApp.</p>
+  <button id="conta" style="width:auto">Entrar ou cadastrar</button>
+</header>
+<main>
+  <p id="aviso" role="status"></p>
+  <div class="filtros">
+    <input id="busca" type="search" placeholder="Buscar peça" aria-label="Buscar peça">
+    <select id="categoria" aria-label="Categoria"></select>
+    <select id="tamanho" aria-label="Tamanho"></select>
+  </div>
+  <div id="vitrine" class="grade"></div>
+</main>
+<dialog id="janela">
+  <h2 id="titulo"></h2>
+  <form id="form">
+    <fieldset id="extras">
+      <input name="nome" placeholder="Seu nome" required>
+      <input name="telefone" type="tel" placeholder="WhatsApp com DDD" required>
+    </fieldset>
+    <input name="email" type="email" placeholder="E-mail" required>
+    <input name="senha" type="password" placeholder="Senha (mínimo 8)" minlength="8" required>
+    <p id="erro" role="alert"></p>
+    <button id="enviar"></button>
+    <button type="button" id="trocar"></button>
+    <button type="button" onclick="janela.close()">Fechar</button>
+  </form>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="comum.js"></script>
+<script>
+let pecas = [], usuario = null, novo = false;
+
+function desenhar(){
+  const b = $("busca").value.toLowerCase(), c = $("categoria").value, t = $("tamanho").value;
+  const nome = usuario?.user_metadata?.nome;
+  $("vitrine").innerHTML = pecas
+    .filter(p => p.nome.toLowerCase().includes(b) && (!c || p.categoria === c) && (!t || p.tamanho === t))
+    .map(p => {
+      const msg = encodeURIComponent(`Oi!${nome ? " Sou " + nome + "." : ""} Quero a peça "${p.nome}", tamanho ${p.tamanho}, ${reais(p.preco)}.`);
+      return cartao(p, `<a class="botao" target="_blank" rel="noopener" href="https://wa.me/${WHATSAPP}?text=${msg}">Quero esta peça</a>`);
+    }).join("") || "<p>Nenhuma peça encontrada.</p>";
+}
+function opcoes(id, campo, rotulo){
+  $(id).innerHTML = `<option value="">${rotulo}</option>` +
+    [...new Set(pecas.map(p => p[campo]).filter(Boolean))].sort().map(v => `<option>${limpar(v)}</option>`).join("");
+}
+async function carregar(){
+  const { data, error } = await db.from("produtos").select("*").eq("vendida", false).order("criado_em",{ascending:false});
+  if (error) avisar("Não deu para carregar: " + error.message);
+  pecas = data || [];
+  opcoes("categoria","categoria","Todas as categorias");
+  opcoes("tamanho","tamanho","Todos os tamanhos");
+  desenhar();
+}
+function modo(cadastro){
+  novo = cadastro;
+  $("extras").hidden = $("extras").disabled = !cadastro;
+  $("titulo").textContent = $("enviar").textContent = cadastro ? "Criar conta" : "Entrar";
+  $("trocar").textContent = cadastro ? "Já tenho conta" : "Quero me cadastrar";
+  $("erro").textContent = "";
+}
+$("trocar").onclick = () => modo(!novo);
+$("conta").onclick = async () => {
+  if (usuario) return db.auth.signOut();
+  modo(false); $("janela").showModal();
+};
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target, email = f.email.value, password = f.senha.value;
+  const { error } = await (novo
+    ? db.auth.signUp({ email, password, options:{ data:{ nome:f.nome.value.trim(), telefone:f.telefone.value.trim() } } })
+    : db.auth.signInWithPassword({ email, password }));
+  if (error) return $("erro").textContent = (novo ? "Não foi possível cadastrar: " : "Não foi possível entrar: ") + error.message;
+  f.reset(); $("janela").close();
+};
+db.auth.onAuthStateChange((_, sessao) => {
+  usuario = sessao?.user || null;
+  $("conta").textContent = usuario ? "Sair" : "Entrar ou cadastrar";
+  $("ola").textContent = usuario ? `Olá, ${usuario.user_metadata?.nome || "bem-vinda"}!` : "Escolha sua peça e chame no WhatsApp.";
+  desenhar();
+});
+$("busca").oninput = $("categoria").onchange = $("tamanho").onchange = desenhar;
+carregar();
+</script>
+</body>
+</html>
